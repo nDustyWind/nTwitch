@@ -81,7 +81,7 @@ If a stream drops, nTwitch reconnects it (up to three times) and tells you when 
 
 **Recordings** (`F2`) are saved to `~/Videos/TwitchRecordings/<channel>/`. While recording, the stream is written as a `.ts` file, which stays playable even if nTwitch is killed. When you stop the recording, it is converted to `.mp4` in the background.
 
-**Clips** (`F3`) are saved to `~/Videos/TwitchClips/<channel>/`. The first press starts a rolling buffer for the active channel. Each later press saves everything buffered, up to the last 10 minutes (at least 10 seconds are needed). The buffer is kept in short files on disk that are deleted as they age out, so it never grows past about 10 minutes of video. Only one channel is buffered at a time: making another channel active starts a fresh buffer for that channel.
+**Clips** (`F3`) are saved to `~/Videos/TwitchClips/<channel>/`. The first press starts a rolling buffer for the active channel. Each later press saves everything buffered, up to the last 10 minutes (at least 10 seconds are needed). The buffer is kept in short files on disk that are deleted as they age out, so it never grows past about 10 minutes of video. Only one channel is buffered at a time, and the status bar shows which one. Switching the active channel leaves the buffer alone; pressing `F3` on a different channel moves the buffer there and discards what was buffered before.
 
 Saving as `.mp4` needs ffmpeg, which nTwitch installs for you. Without it, files stay `.ts`, which VLC plays fine. Recording and clip buffering each open their own connection to the stream, so they use extra bandwidth.
 

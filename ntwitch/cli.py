@@ -137,28 +137,32 @@ class TwitchViewer:
 
         await self._run_chat(live)
 
+    def _make_ui(self, channels: List[str], authenticated: bool,
+                 username: str) -> Union[MultiChannelUI, SimpleUI]:
+        if self.use_simple_ui:
+            return SimpleUI(channels, authenticated)
+        ui = MultiChannelUI(channels, authenticated, self.recording_manager, self.clip_manager,
+                            username, notices=self.notices,
+                            favorites=self.config.get("favorites", []),
+                            favorites_callback=self._save_favorites)
+        ui.set_callbacks(
+            send_callback=self._send_message,
+            recording_callback=self._toggle_recording,
+            clip_callback=self._save_clip,
+            switch_callback=self._switch_streamers,
+            settings_provider=self._settings_values,
+            settings_callback=self._apply_settings,
+        )
+        return ui
+
     async def _run_chat(self, channels: List[str]) -> None:
         token = self.config.get("twitch_oauth", "")
         username = self.config.get("twitch_username", "")
         authenticated = bool(token and username)
 
-        if self.use_simple_ui:
-            self.ui = SimpleUI(channels, authenticated)
+        self.ui = self._make_ui(channels, authenticated, username)
+        if isinstance(self.ui, SimpleUI):
             self.ui.start()
-        else:
-            self.ui = MultiChannelUI(channels, authenticated, self.recording_manager, self.clip_manager,
-                                     username, notices=self.notices,
-                                     favorites=self.config.get("favorites", []),
-                                     favorites_callback=self._save_favorites)
-            self.ui.set_callbacks(
-                send_callback=self._send_message,
-                recording_callback=self._toggle_recording,
-                clip_callback=self._save_clip,
-                switch_callback=self._switch_streamers,
-                channel_change_callback=self._on_channel_change,
-                settings_provider=self._settings_values,
-                settings_callback=self._apply_settings,
-            )
 
         self.chat_manager = ChatManager(
             channels=channels,
@@ -238,9 +242,6 @@ class TwitchViewer:
         if self.ui:
             self.ui.add_message(message)
 
-    async def _on_channel_change(self, channel: str) -> None:
-        if self.clip_manager and not self.clip_manager.is_buffering(channel):
-            self.clip_manager.start_buffer(channel)
 
     async def _switch_streamers(self, channel_input: str) -> None:
         new_channels = parse_channel_input(channel_input)[:MAX_CHANNELS]
@@ -299,9 +300,12 @@ class TwitchViewer:
         if not self.clip_manager:
             return False, "Clips aren't available."
         if not self.clip_manager.is_buffering(channel):
-            self.clip_manager.start_buffer(channel)
+            previous = self.clip_manager.get_active_buffer_channel()  # only one channel is buffered at a time
+            if not self.clip_manager.start_buffer(channel):
+                return False, f"Couldn't start the clip buffer for #{channel}."
+            replaced = f" The buffer for #{previous} was discarded." if previous else ""
             return True, (f"Buffering #{channel} from now on. Press F3 again at any point to save "
-                          f"everything buffered (up to the last 10 minutes).")
+                          f"everything buffered (up to the last 10 minutes).{replaced}")
         ok, message, _ = await asyncio.to_thread(self.clip_manager.save_clip, channel)
         return ok, message
 
