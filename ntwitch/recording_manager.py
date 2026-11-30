@@ -2,15 +2,68 @@
 import subprocess
 import threading
 import logging
+import time
 from pathlib import Path
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 from dataclasses import dataclass
 
 from . import tools
 
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------- mp4 conversion
+#
+# A stopped recording is remuxed to mp4 in a background thread. The threads are tracked at module
+# level, not per RecordingManager, because a manager is replaced whenever channels or settings change
+# while a conversion may still be running. On exit the app waits for them (see cli.finish_recordings).
+
+@dataclass
+class _Conversion:
+    thread: threading.Thread
+    part: Path
+    process: Optional[subprocess.Popen] = None
+    aborted: bool = False
+
+
+_conversions: List[_Conversion] = []
+_conversions_lock = threading.Lock()
+
+
+def remux_command(ffmpeg: str, source: Path, destination: Path) -> List[str]:
+    return [ffmpeg, "-y", "-i", str(source), "-c", "copy", "-f", "mp4", str(destination)]
+
+
+def pending_conversions() -> int:
+    """Number of recordings still being converted to mp4."""
+    with _conversions_lock:
+        _conversions[:] = [c for c in _conversions if c.thread.is_alive()]
+        return len(_conversions)
+
+
+def wait_for_conversions(timeout: Optional[float] = None) -> bool:
+    """Block until every conversion has finished. Returns False if `timeout` ran out first."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    with _conversions_lock:
+        running = list(_conversions)
+    for conversion in running:
+        remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+        conversion.thread.join(remaining)
+    return pending_conversions() == 0
+
+
+def abort_conversions() -> None:
+    """Stop every running conversion. Each recording is kept as its playable .ts file."""
+    with _conversions_lock:
+        running = list(_conversions)
+    for conversion in running:
+        conversion.aborted = True
+        if conversion.process is not None:
+            tools.kill_tree(conversion.process)
+    for conversion in running:
+        conversion.thread.join(5)  # the thread removes its .part file once ffmpeg has exited
 
 
 @dataclass
@@ -122,21 +175,29 @@ class RecordingManager:
         if not ffmpeg or not ts_file.exists():
             return ts_file
         mp4 = ts_file.with_suffix(".mp4")
+        part = mp4.with_suffix(".mp4.part")
 
         def remux() -> None:
-            part = mp4.with_suffix(".mp4.part")
             try:
-                result = subprocess.run([ffmpeg, "-y", "-i", str(ts_file), "-c", "copy", "-f", "mp4", str(part)],
-                                        **tools.popen_kwargs())
-                if result.returncode == 0 and part.exists():
+                if conversion.aborted:
+                    return
+                conversion.process = subprocess.Popen(remux_command(ffmpeg, ts_file, part), **tools.popen_kwargs())
+                if conversion.aborted:  # aborted while ffmpeg was starting
+                    tools.kill_tree(conversion.process)
+                code = conversion.process.wait()
+                if code == 0 and not conversion.aborted and part.exists():
                     part.replace(mp4)
                     ts_file.unlink(missing_ok=True)
-                else:
-                    part.unlink(missing_ok=True)  # keep the .ts, it is still playable
             except Exception as e:
                 logger.error("remux failed: %s", e)
+            finally:
+                part.unlink(missing_ok=True)  # on failure the .ts is kept; it is still playable
 
-        threading.Thread(target=remux, daemon=True).start()
+        # Daemon, so a hung ffmpeg can never keep the app alive; on exit the app joins it explicitly.
+        conversion = _Conversion(thread=threading.Thread(target=remux, daemon=True), part=part)
+        with _conversions_lock:
+            _conversions.append(conversion)
+        conversion.thread.start()
         return mp4
 
     def toggle_recording(self, channel: str) -> tuple[bool, str]:

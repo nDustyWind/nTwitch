@@ -79,7 +79,7 @@ If a stream drops, nTwitch reconnects it (up to three times) and tells you when 
 
 ## Recordings and clips
 
-**Recordings** (`F2`) are saved to `~/Videos/TwitchRecordings/<channel>/`. While recording, the stream is written as a `.ts` file, which stays playable even if nTwitch is killed. When you stop the recording, it is converted to `.mp4` in the background.
+**Recordings** (`F2`) are saved to `~/Videos/TwitchRecordings/<channel>/`. While recording, the stream is written as a `.ts` file, which stays playable even if nTwitch is killed. When you stop the recording, it is converted to `.mp4` in the background. If you quit while a conversion is still running, nTwitch finishes it before closing (press `Ctrl+C` to skip it and keep the `.ts` file).
 
 **Clips** (`F3`) are saved to `~/Videos/TwitchClips/<channel>/`. The first press starts a rolling buffer for the active channel. Each later press saves everything buffered, up to the last 10 minutes (at least 10 seconds are needed). The buffer is kept in short files on disk that are deleted as they age out, so it never grows past about 10 minutes of video. Only one channel is buffered at a time, and the status bar shows which one. Switching the active channel leaves the buffer alone; pressing `F3` on a different channel moves the buffer there and discards what was buffered before.
 
@@ -156,7 +156,6 @@ To start over, log out in `F5` settings and delete the file. The next launch run
 
 - Live streams only, no VODs. Chat is text only, without emote images.
 - At most four channels at a time.
-- A recording is converted to `.mp4` after you stop it. If you quit nTwitch during the conversion, the recording stays a `.ts` file, which still plays fine.
 - Chat login uses a token from a third-party generator, because Twitch requires every app that logs in users to register its own client ID.
 
 ## Contributing

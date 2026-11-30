@@ -20,7 +20,8 @@ from ntwitch import theme  # noqa: E402
 from ntwitch.chat_client import ChatManager, ChatMessage  # noqa: E402
 from ntwitch.clip_manager import ClipManager  # noqa: E402
 from ntwitch.config_manager import ConfigManager  # noqa: E402
-from ntwitch.recording_manager import RecordingManager  # noqa: E402
+from ntwitch.recording_manager import (RecordingManager, abort_conversions, pending_conversions,  # noqa: E402
+                                       wait_for_conversions)
 from ntwitch.setup import run_setup  # noqa: E402
 from ntwitch.stream_manager import MAX_CHANNELS, StreamManager, parse_channel_input  # noqa: E402
 from ntwitch.terminal_ui import ChannelSelectionApp, MultiChannelUI, SimpleUI  # noqa: E402
@@ -359,6 +360,25 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
+def finish_recordings(console: Console) -> None:
+    """Let recordings that are still being converted to mp4 finish before the process exits.
+
+    Ctrl+C skips the wait: the conversion is stopped and the recording stays a playable .ts file.
+    """
+    count = pending_conversions()
+    if not count:
+        return
+    signal.signal(signal.SIGINT, signal.default_int_handler)  # the viewer's handler would swallow Ctrl+C
+    label = f"Saving {count} recording{'s' if count != 1 else ''} as mp4…"
+    try:
+        with console.status(f"[{A}]{label}[/] [{M}](Ctrl+C to skip and keep the .ts file)[/]",
+                            spinner="dots", spinner_style=A):
+            wait_for_conversions()
+    except KeyboardInterrupt:
+        abort_conversions()
+        console.print(f"[{M}]Skipped: the recording is kept as a .ts file.[/]")
+
+
 def main() -> int:
     args = parse_args()
     configure_logging(args.debug)
@@ -471,6 +491,7 @@ def main() -> int:
         exit_code = viewer.exit_code
         break
 
+    finish_recordings(console)
     console.print(f"[{M}]Goodbye![/]")
     return exit_code
 
