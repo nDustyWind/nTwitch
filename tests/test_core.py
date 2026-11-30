@@ -1,9 +1,11 @@
 """Pure-logic tests: channel parsing, chat formatting/notices, config + credential store, tools."""
+import asyncio
 import json
+import ssl
 
 import pytest
 
-from ntwitch import bootstrap, credentials, tools
+from ntwitch import bootstrap, chat_client, credentials, tools
 from ntwitch.chat_client import ChatMessage, TwitchIRCClient
 from ntwitch.config_manager import ConfigManager
 from ntwitch.stream_manager import parse_channel_input
@@ -61,6 +63,27 @@ def test_restriction_notice_becomes_a_system_message():
     client = TwitchIRCClient(["xqc"], got.append)
     client._parse_notice("@msg-id=msg_banned :tmi.twitch.tv NOTICE #xqc :You are permanently banned")
     assert got and got[0].author == "SYSTEM" and "banned" in got[0].content
+
+
+def test_chat_connections_use_tls(monkeypatch):
+    """The OAuth token is sent on connect, so chat must never use the plain-text port."""
+    calls = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        calls.append((host, port, kwargs))
+        raise OSError("no network in tests")
+
+    monkeypatch.setattr(chat_client.asyncio, "open_connection", fake_open_connection)
+    ok, message = asyncio.run(chat_client.verify_login("oauth:x", "me"))
+    assert not ok and "internet" in message
+    with pytest.raises(OSError):
+        asyncio.run(TwitchIRCClient(["xqc"], lambda m: None, "oauth:x", "me").connect())
+
+    assert len(calls) == 2
+    for host, port, kwargs in calls:
+        assert (host, port) == ("irc.chat.twitch.tv", 6697)
+        assert isinstance(kwargs["ssl"], ssl.SSLContext)
+        assert kwargs["ssl"].verify_mode == ssl.CERT_REQUIRED and kwargs["ssl"].check_hostname
 
 
 # ------------------------------------------------------------------ config + credential store
