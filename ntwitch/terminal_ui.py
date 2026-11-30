@@ -780,7 +780,6 @@ class MultiChannelUI(App):
         self.recording_callback: Optional[Callable] = None
         self.clip_callback: Optional[Callable] = None
         self.switch_callback: Optional[Callable] = None
-        self.channel_change_callback: Optional[Callable] = None
 
         self.panes: Dict[str, ChannelPane] = {}
         self._panes_ready = False
@@ -841,15 +840,13 @@ class MultiChannelUI(App):
             logger.debug("notify failed: %s", e)
 
     def set_callbacks(self, send_callback, recording_callback=None, clip_callback=None,
-                      switch_callback=None, channel_change_callback=None,
-                      settings_provider=None, settings_callback=None):
+                      switch_callback=None, settings_provider=None, settings_callback=None):
         self.settings_provider = settings_provider
         self.settings_callback = settings_callback
         self.send_callback = send_callback
         self.recording_callback = recording_callback
         self.clip_callback = clip_callback
         self.switch_callback = switch_callback
-        self.channel_change_callback = channel_change_callback
 
     def stop(self) -> None:
         try:
@@ -869,9 +866,11 @@ class MultiChannelUI(App):
         left = f"{verb} #{channel.upper()}"
 
         if self.clip_manager:
-            buffered = self.clip_manager.get_buffer_status(channel)
+            # The buffer stays on the channel F3 was pressed for, which need not be the active one.
+            buffered_channel = self.clip_manager.get_active_buffer_channel()
+            buffered = self.clip_manager.get_buffer_status(buffered_channel) if buffered_channel else None
             if buffered:
-                left += f"   clip buffer {buffered}"
+                left += f"   clip buffer #{buffered_channel} {buffered}"
 
         if self.recording_manager:
             for name in self.channels:
@@ -933,8 +932,6 @@ class MultiChannelUI(App):
             except Exception:
                 pass
         self._update_status()
-        if self.channel_change_callback:
-            asyncio.create_task(self.channel_change_callback(new_channel))
 
     async def action_toggle_recording(self) -> None:
         if not self.recording_callback:

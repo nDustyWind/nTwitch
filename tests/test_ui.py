@@ -6,8 +6,10 @@ import pytest
 from ntwitch.chat_client import ChatMessage
 from ntwitch.cli import TwitchViewer
 from ntwitch.stream_manager import StreamManager, StreamStatus
+from rich.console import Console
+
 from ntwitch.terminal_ui import (ChannelPane, ChannelPickerScreen, ChannelSelectionApp, MultiChannelUI,
-                                 SettingsScreen)
+                                 SettingsScreen, StatusBar)
 from ntwitch.tools import ToolSet
 
 
@@ -63,6 +65,55 @@ def test_anonymous_ui_has_no_input_box():
             await pilot.pause()
             assert not ui.query("#chat-input")
     run(go())
+
+
+class FakeClipManager:
+    """Stands in for ClipManager: one buffered channel at a time, no Streamlink."""
+
+    def __init__(self):
+        self.channel = None
+        self.started = []
+
+    def is_buffering(self, channel):
+        return self.channel == channel
+
+    def get_active_buffer_channel(self):
+        return self.channel
+
+    def start_buffer(self, channel):
+        self.started.append(channel)
+        self.channel = channel
+        return True
+
+    def get_buffer_status(self, channel):
+        return "00:42/10" if channel == self.channel else None
+
+
+def test_switching_channels_leaves_the_clip_buffer_alone():
+    viewer = TwitchViewer(Console(quiet=True), {}, ["xqc", "shroud"], ToolSet())
+    clips = viewer.clip_manager = FakeClipManager()
+
+    async def go():
+        ui = viewer._make_ui(["xqc", "shroud"], False, "")
+        async with ui.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            await pilot.press("tab")
+            await pilot.press("f1")
+            await pilot.pause()
+            assert clips.started == [], "changing the active channel must not start a clip buffer"
+
+            await pilot.press("f3")      # xqc is active again
+            await pilot.pause()
+            assert clips.started == ["xqc"]
+            await pilot.press("tab")
+            await pilot.pause()
+            assert clips.started == ["xqc"], "the buffer stays on the channel F3 was pressed for"
+            assert "clip buffer #xqc 00:42/10" in ui.query_one(StatusBar).left
+    run(go())
+
+    ok, message = run(viewer._save_clip("shroud"))
+    assert ok and clips.started == ["xqc", "shroud"]
+    assert "#xqc was discarded" in message
 
 
 # ------------------------------------------------------------------ picker + favourites

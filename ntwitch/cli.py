@@ -20,7 +20,8 @@ from ntwitch import theme  # noqa: E402
 from ntwitch.chat_client import ChatManager, ChatMessage  # noqa: E402
 from ntwitch.clip_manager import ClipManager  # noqa: E402
 from ntwitch.config_manager import ConfigManager  # noqa: E402
-from ntwitch.recording_manager import RecordingManager  # noqa: E402
+from ntwitch.recording_manager import (RecordingManager, abort_conversions, pending_conversions,  # noqa: E402
+                                       wait_for_conversions)
 from ntwitch.setup import run_setup  # noqa: E402
 from ntwitch.stream_manager import MAX_CHANNELS, StreamManager, parse_channel_input  # noqa: E402
 from ntwitch.terminal_ui import ChannelSelectionApp, MultiChannelUI, SimpleUI  # noqa: E402
@@ -137,28 +138,32 @@ class TwitchViewer:
 
         await self._run_chat(live)
 
+    def _make_ui(self, channels: List[str], authenticated: bool,
+                 username: str) -> Union[MultiChannelUI, SimpleUI]:
+        if self.use_simple_ui:
+            return SimpleUI(channels, authenticated)
+        ui = MultiChannelUI(channels, authenticated, self.recording_manager, self.clip_manager,
+                            username, notices=self.notices,
+                            favorites=self.config.get("favorites", []),
+                            favorites_callback=self._save_favorites)
+        ui.set_callbacks(
+            send_callback=self._send_message,
+            recording_callback=self._toggle_recording,
+            clip_callback=self._save_clip,
+            switch_callback=self._switch_streamers,
+            settings_provider=self._settings_values,
+            settings_callback=self._apply_settings,
+        )
+        return ui
+
     async def _run_chat(self, channels: List[str]) -> None:
         token = self.config.get("twitch_oauth", "")
         username = self.config.get("twitch_username", "")
         authenticated = bool(token and username)
 
-        if self.use_simple_ui:
-            self.ui = SimpleUI(channels, authenticated)
+        self.ui = self._make_ui(channels, authenticated, username)
+        if isinstance(self.ui, SimpleUI):
             self.ui.start()
-        else:
-            self.ui = MultiChannelUI(channels, authenticated, self.recording_manager, self.clip_manager,
-                                     username, notices=self.notices,
-                                     favorites=self.config.get("favorites", []),
-                                     favorites_callback=self._save_favorites)
-            self.ui.set_callbacks(
-                send_callback=self._send_message,
-                recording_callback=self._toggle_recording,
-                clip_callback=self._save_clip,
-                switch_callback=self._switch_streamers,
-                channel_change_callback=self._on_channel_change,
-                settings_provider=self._settings_values,
-                settings_callback=self._apply_settings,
-            )
 
         self.chat_manager = ChatManager(
             channels=channels,
@@ -238,9 +243,6 @@ class TwitchViewer:
         if self.ui:
             self.ui.add_message(message)
 
-    async def _on_channel_change(self, channel: str) -> None:
-        if self.clip_manager and not self.clip_manager.is_buffering(channel):
-            self.clip_manager.start_buffer(channel)
 
     async def _switch_streamers(self, channel_input: str) -> None:
         new_channels = parse_channel_input(channel_input)[:MAX_CHANNELS]
@@ -299,9 +301,12 @@ class TwitchViewer:
         if not self.clip_manager:
             return False, "Clips aren't available."
         if not self.clip_manager.is_buffering(channel):
-            self.clip_manager.start_buffer(channel)
+            previous = self.clip_manager.get_active_buffer_channel()  # only one channel is buffered at a time
+            if not self.clip_manager.start_buffer(channel):
+                return False, f"Couldn't start the clip buffer for #{channel}."
+            replaced = f" The buffer for #{previous} was discarded." if previous else ""
             return True, (f"Buffering #{channel} from now on. Press F3 again at any point to save "
-                          f"everything buffered (up to the last 10 minutes).")
+                          f"everything buffered (up to the last 10 minutes).{replaced}")
         ok, message, _ = await asyncio.to_thread(self.clip_manager.save_clip, channel)
         return ok, message
 
@@ -353,6 +358,25 @@ def parse_args() -> argparse.Namespace:
     if args.channels_positional and not args.channels:
         args.channels = ",".join(args.channels_positional)
     return args
+
+
+def finish_recordings(console: Console) -> None:
+    """Let recordings that are still being converted to mp4 finish before the process exits.
+
+    Ctrl+C skips the wait: the conversion is stopped and the recording stays a playable .ts file.
+    """
+    count = pending_conversions()
+    if not count:
+        return
+    signal.signal(signal.SIGINT, signal.default_int_handler)  # the viewer's handler would swallow Ctrl+C
+    label = f"Saving {count} recording{'s' if count != 1 else ''} as mp4…"
+    try:
+        with console.status(f"[{A}]{label}[/] [{M}](Ctrl+C to skip and keep the .ts file)[/]",
+                            spinner="dots", spinner_style=A):
+            wait_for_conversions()
+    except KeyboardInterrupt:
+        abort_conversions()
+        console.print(f"[{M}]Skipped: the recording is kept as a .ts file.[/]")
 
 
 def main() -> int:
@@ -467,6 +491,7 @@ def main() -> int:
         exit_code = viewer.exit_code
         break
 
+    finish_recordings(console)
     console.print(f"[{M}]Goodbye![/]")
     return exit_code
 

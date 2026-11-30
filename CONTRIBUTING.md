@@ -42,6 +42,7 @@ The suite needs no network, VLC or Twitch account: Streamlink, the credential st
 |---|---|
 | `tests/test_core.py` | channel parsing, chat formatting and notices, TLS chat connection, config file and credential store, tool discovery |
 | `tests/test_clips.py` | the rolling clip buffer and saving clips |
+| `tests/test_recordings.py` | converting stopped recordings to mp4, and finishing or skipping that on quit |
 | `tests/test_ui.py` | the Textual screens, driven headlessly with Textual's pilot |
 
 ## How the code is organised
