@@ -8,7 +8,7 @@ if [ ! -x "$VENV/bin/python" ]; then
     echo " nTwitch - setting up for the first time, this only happens once..."
     PY=""
     for c in python3 python; do
-        if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; then
+        if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
             PY="$c"
             break
         fi
@@ -22,7 +22,7 @@ if [ ! -x "$VENV/bin/python" ]; then
     elif command -v uv >/dev/null 2>&1; then
         uv venv "$VENV" --python 3.12 || exit 1
     else
-        echo " Python 3.9 or newer is required. Install it (e.g. 'brew install python' or 'sudo apt install python3 python3-venv') and run again."
+        echo " Python 3.10 or newer is required. Install it (e.g. 'brew install python' or 'sudo apt install python3 python3-venv') and run again."
         exit 1
     fi
 fi

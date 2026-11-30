@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest an idea or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the problem or the situation, not only the solution you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could nTwitch help?
+      description: How you imagine it working, e.g. a key, a setting or a command-line option.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered

@@ -13,10 +13,10 @@ if not exist "%VPY%" (
     echo  nTwitch - setting up for the first time, this only happens once...
     set "PYCMD="
 
-    rem 1) any Python 3.9+ already on this PC
+    rem 1) any Python 3.10+ already on this PC
     for %%C in ("py -3" "python" "python3") do (
         if not defined PYCMD (
-            %%~C -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)" >nul 2>&1 && set "PYCMD=%%~C"
+            %%~C -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1 && set "PYCMD=%%~C"
         )
     )
 
@@ -34,7 +34,7 @@ if not exist "%VPY%" (
     if not defined PYCMD (
         echo.
         echo  Could not find or install Python automatically.
-        echo  Please install Python 3.9 or newer from https://www.python.org/downloads/
+        echo  Please install Python 3.10 or newer from https://www.python.org/downloads/
         echo  ^(tick "Add python.exe to PATH"^), then run nTwitch again.
         echo.
         pause

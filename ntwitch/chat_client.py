@@ -1,11 +1,32 @@
 import asyncio
 import logging
 import re
+import ssl
 from typing import List, Dict, Callable, Optional
 from collections import deque
 
 
 logger = logging.getLogger(__name__)
+
+# Twitch chat over TLS. The plain-text port (6667) would send the OAuth token unencrypted.
+IRC_HOST = "irc.chat.twitch.tv"
+IRC_PORT = 6697
+
+
+def tls_context() -> ssl.SSLContext:
+    """A verifying TLS context. Prefers certifi's CA bundle (a Streamlink dependency) when present,
+    because some Python builds, e.g. python.org's on macOS, ship without system CA certificates."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+async def open_chat_connection():
+    """Open an encrypted connection to Twitch chat. Returns (reader, writer)."""
+    return await asyncio.open_connection(IRC_HOST, IRC_PORT, ssl=tls_context(),
+                                         server_hostname=IRC_HOST)
 
 
 class ChatMessage:
@@ -84,10 +105,7 @@ class TwitchIRCClient:
     async def connect(self):
         """Connect to Twitch IRC."""
         try:
-            # Connect to Twitch IRC with optimized settings
-            self._reader, self._writer = await asyncio.open_connection(
-                'irc.chat.twitch.tv', 6667
-            )
+            self._reader, self._writer = await open_chat_connection()
             
             # Disable Nagle's algorithm for lower latency
             sock = self._writer.get_extra_info('socket')
@@ -490,9 +508,7 @@ async def verify_login(token: str, username: str, timeout: float = 8.0):
     """Check a token/username pair against Twitch. Returns (ok, message)."""
     writer = None
     try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection('irc.chat.twitch.tv', 6667), timeout=timeout
-        )
+        reader, writer = await asyncio.wait_for(open_chat_connection(), timeout=timeout)
         writer.write(f"PASS {token}\r\nNICK {username.lower()}\r\n".encode())
         await writer.drain()
 

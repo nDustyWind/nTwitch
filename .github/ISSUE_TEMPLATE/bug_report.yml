@@ -1,0 +1,54 @@
+name: Bug report
+description: Something doesn't work the way the README says it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start nTwitch with `nTwitch xqc shroud`
+        2. Press F3 twice
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run nTwitch?
+      options:
+        - nTwitch.exe from Releases
+        - nTwitch.bat / nTwitch.sh launcher
+        - pip install (nTwitch command)
+        - python nTwitch.py / python -m ntwitch
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release name (e.g. 1.2.0) or commit hash.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and terminal
+      placeholder: Windows 11, Windows Terminal
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Debug log
+      description: |
+        Run with `--debug`, reproduce the problem, then paste the relevant part of `~/.twitch-terminal.log`.
+        The log never contains your token, but check it for usernames or chat messages you'd rather not share.
+      render: text
